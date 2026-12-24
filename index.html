@@ -190,6 +190,7 @@
     </details>
 
     <div class="result-grid" id="live-result"></div>
+    <div id="giris-uyari" class="import-note warn" role="status" style="display:none"></div>
 
     <div class="btn-row">
       <button class="btn" id="save-btn">Kaydet</button>
@@ -474,9 +475,57 @@ const gercekEl = document.getElementById('f-gercek-toplam');
 const dsEl = document.getElementById('f-ds');
 function dsVal(){ const v = parseInt(dsEl.value,10); return v > 0 ? v : 1; }
 
-[ilkEl, sonEl, suBedeliEl, gercekEl, dsEl].forEach(el => el.addEventListener('input', recalcLive));
+const donemEl = document.getElementById('f-donem');
+[donemEl, ilkEl, sonEl, suBedeliEl, gercekEl, dsEl].forEach(el => el.addEventListener('input', recalcLive));
+
+// Girilen döneme en yakın önceki kayıt (yoksa null)
+function oncekiKayit(donem){
+  const key = Object.keys(kayitlar).filter(k => k < donem).sort().pop();
+  return key ? kayitlar[key] : null;
+}
+
+// Olası giriş hatalarını düz metin listesi olarak döndürür; kaydı engellemez
+function girisUyarilari(){
+  const uyarilar = [];
+  const donem = donemEl.value;
+  const ilk = parseFloat(ilkEl.value);
+  const son = parseFloat(sonEl.value);
+  const su = parseFloat(suBedeliEl.value);
+  const toplam = parseFloat(gercekEl.value);
+  const onceki = donem ? oncekiKayit(donem) : null;
+
+  if (su > 0 && toplam > 0 && su >= toplam){
+    uyarilar.push(`Su Bedeli (${fmt(su)} TL) fatura toplamından (${fmt(toplam)} TL) küçük olmalı. Toplam tutarı Su Bedeli alanına yazmış olabilirsiniz.`);
+  } else if (onceki && su > 0 && son > ilk){
+    // Toplam girilmemişse aynı hata birim fiyattan anlaşılır: toplam, su bedelinin yaklaşık 1,6 katıdır
+    const birim = su / (son - ilk);
+    const oncekiBirim = onceki.su / (onceki.son - onceki.ilk);
+    if (birim > oncekiBirim * 1.4){
+      uyarilar.push(`Net birim fiyat ${fmt(birim)} TL/m³, önceki kayıtta (${donemLabel(onceki.donem)}) ${fmt(oncekiBirim)} TL/m³. Su Bedeli yerine fatura toplamını yazmış olabilirsiniz.`);
+    }
+  }
+
+  if (onceki && !isNaN(ilk)){
+    const [y, m] = donem.split('-').map(Number);
+    const [oy, om] = onceki.donem.split('-').map(Number);
+    const ardisik = (y*12 + m) - (oy*12 + om) === 1;
+    // Arada girilmemiş ay varsa endeksin ilerlemiş olması normaldir
+    if (ardisik ? ilk !== onceki.son : ilk < onceki.son){
+      uyarilar.push(`İlk Endeks ${ilk}, ama önceki kayıt (${donemLabel(onceki.donem)}) ${onceki.son} ile bitiyor.`);
+    }
+  }
+  return uyarilar;
+}
+
+function uyarilariGoster(){
+  const el = document.getElementById('giris-uyari');
+  const uyarilar = girisUyarilari();
+  el.innerText = uyarilar.map(u => '⚠️ ' + u).join('\n');
+  el.style.display = uyarilar.length ? 'block' : 'none';
+}
 
 function recalcLive(){
+  uyarilariGoster();
   const ilk = parseFloat(ilkEl.value);
   const son = parseFloat(sonEl.value);
   const suBedeli = parseFloat(suBedeliEl.value);
@@ -647,6 +696,9 @@ document.getElementById('save-btn').addEventListener('click', () => {
   if (isNaN(ilk) || isNaN(son) || son <= ilk){ setStatus('İlk/Son Endeks geçersiz.', true); return; }
   if (isNaN(suBedeli) || suBedeli <= 0){ setStatus('Faturadaki Su Bedeli\'ni girin.', true); return; }
 
+  const uyarilar = girisUyarilari();
+  if (uyarilar.length && !confirm(uyarilar.join('\n\n') + '\n\nYine de kaydedilsin mi?')) return;
+
   const record = { donem, ilk, son, su: suBedeli };
   if (!isNaN(gercek)) record.gercekToplam = gercek;
   if (dsVal() > 1) record.ds = dsVal();
@@ -664,6 +716,7 @@ document.getElementById('reset-btn').addEventListener('click', () => {
   dsEl.value = 1; ilkEl.value = ''; sonEl.value=''; suBedeliEl.value=''; birimEl.value=''; gercekEl.value='';
   tuketimEl.value = '';
   document.getElementById('live-result').innerHTML = '';
+  uyarilariGoster();
   prefillNextDonem();
 });
 
