@@ -137,8 +137,9 @@
 
 <div id="auth-overlay">
   <h2>💧 Su Faturası Takip</h2>
-  <p>Verileriniz Google hesabınızla ilişkilendirilip bulutta saklanır. Devam etmek için giriş yapın.</p>
+  <p id="auth-aciklama">Verileriniz Google hesabınızla ilişkilendirilip bulutta saklanır. Devam etmek için giriş yapın.</p>
   <button class="btn" id="google-signin-btn">Google ile Giriş Yap</button>
+  <a class="btn" id="safari-ac" href="x-safari-https://memory56.github.io/SuFaturasi/" style="display:none;text-decoration:none">Safari'de Aç</a>
   <p id="auth-status-line" style="min-height:16px;font-size:.78rem;color:var(--muted)"></p>
 </div>
 
@@ -332,6 +333,16 @@ function setAuthStatus(msg, isErr){
 
 function hataMesaji(err){
   return ((err && err.message) || 'bilinmeyen hata') + (err && err.code ? ' (' + err.code + ')' : '');
+}
+
+// iPhone/iPad'de simge Safari'den ayrı açıldıysa (navigator.standalone) Google girişinin sonucu
+// uygulamaya dönmüyor. Takılan düğme yerine Safari'ye geçiren bağlantı gösterilir; oturum orada
+// zaten açık kalıyor. x-safari-https, iOS 17 ve sonrasında çalışır.
+if (window.navigator.standalone === true){
+  document.getElementById('google-signin-btn').style.display = 'none';
+  document.getElementById('safari-ac').style.display = '';
+  document.getElementById('auth-aciklama').textContent =
+    'iPhone\'da giriş yalnızca Safari\'de çalışıyor. Aşağıdaki düğmeye dokunun. Safari açılmazsa Safari\'de memory56.github.io/SuFaturasi adresine gidin.';
 }
 
 document.getElementById('google-signin-btn').addEventListener('click', () => {
