@@ -7,13 +7,22 @@
 
 <!-- PWA / Ana ekrana ekleme -->
 <link rel="manifest" href="manifest.json">
+<script>
+  // iOS'ta manifest'i kaldır: içindeki "standalone" simgeyi Safari'den ayrı açıyor ve o modda
+  // Google girişi sonuç döndürmüyor. Manifest yokken simge normal Safari sekmesinde açılır.
+  // navigator.standalone yalnızca Apple'da tanımlıdır; Android tam ekran kalır.
+  if ('standalone' in navigator) document.querySelector('link[rel="manifest"]').remove();
+</script>
 <meta name="theme-color" content="#0f172a">
 <link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png">
 
 <!-- iOS ana ekran desteği -->
-<!-- NOT: iOS, manifest'teki "standalone" ve iOS 26'daki "Web Uygulaması Olarak Aç"
-     seçeneği yüzünden simgeyi Safari'den ayrı bir uygulama olarak açabiliyor. Bu modda
-     Firebase'in popup girişi sonuç döndürmüyor; iosTamSayfaGiris() bunun için var. -->
+<!-- NOT: apple-mobile-web-app-capable bilinçli olarak eklenmedi. Bu meta etiketi
+     iOS'ta simgeyi "standalone" (Safari arayüzü olmadan) açar, ancak o modda
+     Google girişi iOS'un ayrı depolama alanı yüzünden güvenilir çalışmıyor.
+     Bu etiket ve manifest olmadan simge normal bir Safari sekmesi olarak açılıyor
+     ve giriş zaten sorunsuz çalıştığımız Safari oturumunu kullanıyor. iOS 26 ve
+     sonrasında ayrıca eklerken "Web Uygulaması Olarak Aç" kapatılmalı. -->
 <meta name="apple-mobile-web-app-title" content="Su Faturası">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 
@@ -309,7 +318,7 @@ function defaultParams(){
 }
 
 /* ---------------- Auth ---------------- */
-// Giriş, iOS ana ekran uygulaması dışında önce popup ile yapılır. Yönlendirme (redirect), giriş sayfası farklı
+// Giriş her ortamda önce popup ile yapılır. Yönlendirme (redirect), giriş sayfası farklı
 // alan adında (firebaseapp.com) olduğu için Chrome'un depolama bölümlemesine takılıp
 // sonucu kaybedebiliyor ve kullanıcı giriş ekranına geri dönüyor. Bu yüzden yalnızca
 // popup hiç açılamadığında kullanılır (Elektrik Takip uygulamasıyla aynı yöntem).
@@ -325,51 +334,7 @@ function hataMesaji(err){
   return ((err && err.message) || 'bilinmeyen hata') + (err && err.code ? ' (' + err.code + ')' : '');
 }
 
-/* iPhone/iPad ana ekran uygulaması: popup sonucu geri dönmüyor, Firebase'in yönlendirmesi de
-   farklı alan adı yüzünden sonucu kaybediyor. Bu yüzden Google'a tam sayfa gidilip kimlik
-   jetonu doğrudan bu adrese alınıyor. IOS_DONUS_ADRESI, Google Cloud'daki OAuth istemcisinin
-   "Yetkili yönlendirme URI'leri" listesinde birebir kayıtlı olmalı. */
-const GOOGLE_ISTEMCI = '579047493957-47u6nen128jc782f8g6uk2ibv8s535m0.apps.googleusercontent.com';
-const IOS_DONUS_ADRESI = 'https://memory56.github.io/SuFaturasi/';
-const IOS_GIRIS_KAYDI = 'suFaturasi.iosGiris';
-
-function rastgele(){
-  return Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, '0')).join('');
-}
-
-function iosTamSayfaGiris(){
-  const kayit = { state: rastgele(), nonce: rastgele() };
-  localStorage.setItem(IOS_GIRIS_KAYDI, JSON.stringify(kayit));
-  setAuthStatus('Google giriş sayfasına gidiliyor…');
-  location.assign('https://accounts.google.com/o/oauth2/v2/auth?' + new URLSearchParams({
-    client_id: GOOGLE_ISTEMCI, redirect_uri: IOS_DONUS_ADRESI, response_type: 'id_token',
-    scope: 'openid email profile', state: kayit.state, nonce: kayit.nonce, prompt: 'select_account'
-  }));
-}
-
-// Google'dan dönüldüyse (#state=…&id_token=… ya da #error=…) girişi tamamlar
-function iosGirisDonusu(){
-  const h = new URLSearchParams(location.hash.slice(1));
-  if (!h.has('state') || !(h.has('id_token') || h.has('error'))) return;
-  history.replaceState(null, '', location.pathname); // jeton adreste kalmasın
-  let kayit = null;
-  try { kayit = JSON.parse(localStorage.getItem(IOS_GIRIS_KAYDI)); localStorage.removeItem(IOS_GIRIS_KAYDI); } catch(e){}
-  if (h.has('error')){ setAuthStatus('Google girişi tamamlanmadı (' + h.get('error') + ').', true); return; }
-  const jeton = h.get('id_token');
-  let nonce = null;
-  try { nonce = JSON.parse(atob(jeton.split('.')[1].replace(/-/g,'+').replace(/_/g,'/'))).nonce; } catch(e){}
-  if (!kayit || h.get('state') !== kayit.state || nonce !== kayit.nonce){
-    setAuthStatus('Giriş doğrulanamadı, tekrar deneyin.', true); return;
-  }
-  setAuthStatus('Giriş tamamlanıyor…');
-  auth.signInWithCredential(firebase.auth.GoogleAuthProvider.credential(jeton))
-    .then(() => setAuthStatus(''))
-    .catch(err => setAuthStatus('Giriş başarısız: ' + hataMesaji(err), true));
-}
-iosGirisDonusu();
-
 document.getElementById('google-signin-btn').addEventListener('click', () => {
-  if (window.navigator.standalone === true){ iosTamSayfaGiris(); return; } // yalnızca iOS'ta tanımlı
   setAuthStatus('Google giriş penceresi açılıyor…');
   // signInWithPopup tıklamanın içinde hemen çağrılmalı: araya bir Promise girerse Safari
   // pencereyi engelleyebiliyor. Kalıcı oturum (LOCAL) zaten varsayılan.
