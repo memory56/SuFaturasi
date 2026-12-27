@@ -311,13 +311,11 @@ function defaultParams(){
 }
 
 /* ---------------- Auth ---------------- */
-// signInWithRedirect, sayfa Google'a tam sayfa gidip geri dönerken Chrome'un
-// depolama bölümleme (storage partitioning) davranışı yüzünden kimlik
-// bilgisini kaybedebiliyor (getRedirectResult hep boş dönüyor). Amerikano
-// uygulamasında sorunsuz çalışan yöntem olan signInWithPopup, sayfa hiç
-// değişmediği için bu sorunu yaşamıyor — bu yüzden normal tarayıcı
-// sekmelerinde popup, sadece popup'ın teknik olarak çalışamadığı ana ekrana
-// eklenmiş (standalone) modda redirect kullanılıyor.
+// Giriş her ortamda önce popup ile yapılır. Yönlendirme (redirect), giriş sayfası farklı
+// alan adında (firebaseapp.com) olduğu için Chrome'un depolama bölümlemesine takılıp
+// sonucu kaybedebiliyor ve kullanıcı giriş ekranına geri dönüyor. Bu yüzden yalnızca
+// popup hiç açılamadığında kullanılır (Elektrik Takip uygulamasıyla aynı yöntem).
+const REDIRECT_BAYRAGI = 'suFaturasi.redirect';
 function setAuthStatus(msg, isErr){
   const el = document.getElementById('auth-status-line');
   if (!el) return;
@@ -325,31 +323,26 @@ function setAuthStatus(msg, isErr){
   el.style.color = isErr ? 'var(--danger)' : 'var(--muted)';
 }
 
-function isStandalone(){
-  return window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
+function hataMesaji(err){
+  return ((err && err.message) || 'bilinmeyen hata') + (err && err.code ? ' (' + err.code + ')' : '');
 }
 
 document.getElementById('google-signin-btn').addEventListener('click', () => {
-  auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).then(() => {
-    if (isStandalone()){
-      console.log('[auth] Standalone mod, redirect başlatılıyor…');
-      setAuthStatus('Google giriş sayfasına yönlendiriliyor…');
-      return auth.signInWithRedirect(provider);
-    }
-    console.log('[auth] Popup ile giriş başlatılıyor…');
-    setAuthStatus('Google giriş penceresi açılıyor…');
-    return auth.signInWithPopup(provider).then(result => {
-      console.log('[auth] Popup girişi tamamlandı, user:', result && result.user && result.user.email);
-      setAuthStatus('');
-    });
-  }).catch(err => {
+  setAuthStatus('Google giriş penceresi açılıyor…');
+  // signInWithPopup tıklamanın içinde hemen çağrılmalı: araya bir Promise girerse Safari
+  // pencereyi engelleyebiliyor. Kalıcı oturum (LOCAL) zaten varsayılan.
+  auth.signInWithPopup(provider).then(() => setAuthStatus('')).catch(err => {
     console.error('[auth] Giriş hatası:', err);
-    if (err && err.code === 'auth/popup-blocked'){
-      setAuthStatus('Açılır pencere engellendi, lütfen bu site için popup izni verin.', true);
-    } else if (err && err.code === 'auth/cancelled-popup-request'){
-      // hızlı çoklu tıklama, yoksay
+    const kod = err && err.code;
+    if (kod === 'auth/cancelled-popup-request') return; // hızlı çoklu tıklama, yoksay
+    if (kod === 'auth/popup-closed-by-user'){
+      setAuthStatus('Giriş penceresi kapandı, tekrar deneyin.', true);
+    } else if (kod === 'auth/popup-blocked' || kod === 'auth/operation-not-supported-in-this-environment'){
+      setAuthStatus('Google giriş sayfasına yönlendiriliyor…');
+      try { sessionStorage.setItem(REDIRECT_BAYRAGI, '1'); } catch(e){}
+      return auth.signInWithRedirect(provider).catch(e => setAuthStatus('Giriş başarısız: ' + hataMesaji(e), true));
     } else {
-      setAuthStatus('Giriş başarısız: ' + (err && err.message ? err.message : 'bilinmeyen hata'), true);
+      setAuthStatus('Giriş başarısız: ' + hataMesaji(err), true);
     }
   });
 });
@@ -358,13 +351,16 @@ document.getElementById('signout-btn').addEventListener('click', () => {
   auth.signOut();
 });
 
-// Standalone modda redirect dönüşünün sonucunu/olası hatalarını yakala
-console.log('[auth] Sayfa yüklendi, getRedirectResult kontrol ediliyor…');
+// Yönlendirmeyle dönüldüyse sonucunu/olası hatalarını yakala
 auth.getRedirectResult().then(result => {
-  console.log('[auth] getRedirectResult sonucu:', result, 'user:', result && result.user);
+  let bayrak = null;
+  try { bayrak = sessionStorage.getItem(REDIRECT_BAYRAGI); sessionStorage.removeItem(REDIRECT_BAYRAGI); } catch(e){}
+  if (bayrak && !(result && result.user) && !auth.currentUser){
+    setAuthStatus('Giriş tamamlanamadı. Bu site için açılır pencerelere izin verip tekrar deneyin.', true);
+  }
 }).catch(err => {
   console.error('[auth] getRedirectResult hatası:', err);
-  setAuthStatus('Giriş hatası: ' + (err && err.message ? err.message : 'bilinmeyen hata') + (err && err.code ? ' (' + err.code + ')' : ''), true);
+  setAuthStatus('Giriş hatası: ' + hataMesaji(err), true);
 });
 
 auth.onAuthStateChanged(user => {
