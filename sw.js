@@ -1,4 +1,4 @@
-const CACHE_NAME = 'su-faturasi-v13';
+const CACHE_NAME = 'su-faturasi-v14';
 const SHELL = ['./', './index.html', './manifest.json'];
 
 self.addEventListener('install', (e) => {
