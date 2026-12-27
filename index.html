@@ -177,6 +177,10 @@
         <label>Dönem Sayısı (K. Atık Bedeli için)</label>
         <input type="number" id="f-ds" step="1" min="1" value="1" inputmode="numeric">
       </div>
+      <div class="field">
+        <label>Atık Su Bedeli (TL) — faturadan, opsiyonel</label>
+        <input type="number" id="f-atik" step="0.01" min="0" inputmode="decimal" placeholder="boşsa hesaplanır">
+      </div>
     </div>
 
     <details>
@@ -442,12 +446,13 @@ document.getElementById('param-save-btn').addEventListener('click', () => {
 /* ---------------- Calculation ---------------- */
 function round2(n){ return Math.round((n + Number.EPSILON) * 100) / 100; }
 
-function hesapla(ilk, son, suBedeli, ds){
+// atik: faturadaki Atık Su Bedeli; girilmemişse tarife oranından hesaplanır
+function hesapla(ilk, son, suBedeli, ds, atik){
   ds = (ds && ds > 0) ? ds : 1;
   const tuketim = son - ilk;
   const birim = tuketim !== 0 ? suBedeli / tuketim : 0;
   const suKdv = suBedeli * params.suKdv;
-  const atikSu = suBedeli * params.atikOran;
+  const atikSu = atik >= 0 ? atik : suBedeli * params.atikOran;
   const atikKdv = atikSu * params.atikKdv;
   const katikBer = round2(params.katikBer * ds);
   const katikKdv = katikBer * params.katikKdv;
@@ -473,10 +478,11 @@ const birimEl = document.getElementById('f-birim');
 const tuketimEl = document.getElementById('f-tuketim');
 const gercekEl = document.getElementById('f-gercek-toplam');
 const dsEl = document.getElementById('f-ds');
+const atikEl = document.getElementById('f-atik');
 function dsVal(){ const v = parseInt(dsEl.value,10); return v > 0 ? v : 1; }
 
 const donemEl = document.getElementById('f-donem');
-[donemEl, ilkEl, sonEl, suBedeliEl, gercekEl, dsEl].forEach(el => el.addEventListener('input', recalcLive));
+[donemEl, ilkEl, sonEl, suBedeliEl, gercekEl, dsEl, atikEl].forEach(el => el.addEventListener('input', recalcLive));
 
 // Girilen döneme en yakın önceki kayıt (yoksa null)
 function oncekiKayit(donem){
@@ -537,7 +543,7 @@ function recalcLive(){
     box.innerHTML = '<div class="empty-hint" style="grid-column:1/-1">İlk Endeks, Son Endeks ve faturadaki Su Bedeli\'ni girin.</div>';
     return;
   }
-  const r = hesapla(ilk, son, suBedeli, dsVal());
+  const r = hesapla(ilk, son, suBedeli, dsVal(), parseFloat(atikEl.value));
   tuketimEl.value = r.tuketim + ' m³';
   birimEl.value = fmt(r.birim, 4) + ' TL/m³';
 
@@ -593,6 +599,7 @@ function faturaMetniCoz(raw, katikBirim){
   if ((m = t.match(/D[ÖO]NEM[İI]\s*(\d{4})\s*-\s*(\d{1,2})/))) out.faturaDonemi = `${m[1]}-${m[2].padStart(2,'0')}`;
   if ((m = t.match(/SU\s*BEDEL[İI]\s*KDV[^\d]*\d+\)?\s*([\d.]*\d,\d{2})\s*TL/))) out.suKdv = num(m[1]);
   if ((m = t.match(/K\.?\s*ATIK\s*BER\.?\s*BEDEL[İI]\s+([\d.]*\d,\d{2})\s*TL/))) out.katik = num(m[1]);
+  if ((m = t.match(/ATIK\s*SU\s*BEDEL[İI]\s+([\d.]*\d,\d{2})\s*TL/))) out.atik = num(m[1]);
   if ((m = t.match(/(?:^|[^A-ZÇĞİÖŞÜ])TOPLAM\s+([\d.]*\d,\d{2})\s*TL/))) out.toplam = num(m[1]);
   // Su bedeli: etiket hemen yanındaysa al; değilse KDV(%1) ile tutarlı olan TL tutarını bul
   if ((m = t.match(/(?<!ATIK\s*)SU\s*BEDEL[İI]\s+([\d.]*\d,\d{2})\s*TL/))) out.su = num(m[1]);
@@ -640,7 +647,7 @@ function faturaIceAktar(panoMetni){
   if (q.has('fatura')) v = faturaMetniCoz(q.get('fatura'), params.katikBer);
   const n = k => { const x = q.get(k); return x === null || x === '' ? undefined : parseFloat(x.replace(',', '.')); };
   if (q.get('donem')) v.donem = q.get('donem');
-  ['ilk','son','su','toplam','ds'].forEach(k => { const x = n(k); if (x !== undefined && !isNaN(x)) v[k] = x; });
+  ['ilk','son','su','toplam','ds','atik'].forEach(k => { const x = n(k); if (x !== undefined && !isNaN(x)) v[k] = x; });
 
   if (v.donem) document.getElementById('f-donem').value = v.donem;
   if (v.ilk !== undefined) ilkEl.value = v.ilk;
@@ -648,6 +655,7 @@ function faturaIceAktar(panoMetni){
   if (v.su !== undefined) suBedeliEl.value = v.su;
   if (v.toplam !== undefined){ gercekEl.value = v.toplam; gercekEl.closest('details').open = true; }
   dsEl.value = v.ds || 1;
+  atikEl.value = v.atik !== undefined ? v.atik : '';
   recalcLive();
 
   const eksik = [];
@@ -702,6 +710,8 @@ document.getElementById('save-btn').addEventListener('click', () => {
   const record = { donem, ilk, son, su: suBedeli };
   if (!isNaN(gercek)) record.gercekToplam = gercek;
   if (dsVal() > 1) record.ds = dsVal();
+  const atik = parseFloat(atikEl.value);
+  if (atik >= 0) record.atik = atik;
 
   const key = donem; // one record per Dönem, overwritten if re-entered
   kayitlarRef.child(key).set(record).then(() => {
@@ -713,7 +723,7 @@ document.getElementById('save-btn').addEventListener('click', () => {
 document.getElementById('reset-btn').addEventListener('click', () => {
   document.getElementById('import-note').style.display = 'none';
   document.getElementById('f-donem').value = '';
-  dsEl.value = 1; ilkEl.value = ''; sonEl.value=''; suBedeliEl.value=''; birimEl.value=''; gercekEl.value='';
+  dsEl.value = 1; atikEl.value = ''; ilkEl.value = ''; sonEl.value=''; suBedeliEl.value=''; birimEl.value=''; gercekEl.value='';
   tuketimEl.value = '';
   document.getElementById('live-result').innerHTML = '';
   uyarilariGoster();
@@ -758,7 +768,7 @@ function renderHistory(){
   }
   body.innerHTML = keys.map(key => {
     const rec = kayitlar[key];
-    const r = hesapla(rec.ilk, rec.son, rec.su, rec.ds);
+    const r = hesapla(rec.ilk, rec.son, rec.su, rec.ds, rec.atik);
     let farkCell = '—';
     if (rec.gercekToplam !== undefined && rec.gercekToplam !== null){
       const fark = round2(r.toplam - rec.gercekToplam);
@@ -792,6 +802,7 @@ function editRecord(key){
   suBedeliEl.value = rec.su;
   gercekEl.value = rec.gercekToplam !== undefined ? rec.gercekToplam : '';
   dsEl.value = rec.ds || 1;
+  atikEl.value = rec.atik !== undefined ? rec.atik : '';
   recalcLive();
   window.scrollTo({top:0, behavior:'smooth'});
 }
