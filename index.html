@@ -153,6 +153,7 @@
   <form id="sifre-belirle" class="card" style="display:none">
     <h2>🔑 iPhone şifresi belirle</h2>
     <p>iPhone'daki simgeden bu şifreyle girersiniz. Google şifrenizi yazmayın, yeni bir şifre seçin (en az 10 karakter).</p>
+    <p id="belirle-uyari" style="display:none;color:var(--warn)">Bu hesabın zaten bir şifresi var. Yenisini kaydederseniz eskisi geçersiz olur; aynı e-postayla Amerikano'ya da yeni şifreyle girersiniz.</p>
     <input type="email" id="belirle-eposta" autocomplete="username" readonly>
     <input type="password" id="belirle-sifre" placeholder="Yeni şifre" autocomplete="new-password" minlength="10" required>
     <input type="password" id="belirle-sifre2" placeholder="Yeni şifre (tekrar)" autocomplete="new-password" minlength="10" required>
@@ -381,6 +382,7 @@ function belirleDurum(msg, isErr){
 function belirleKapat(){ belirleForm.reset(); belirleForm.style.display = 'none'; belirleDurum(''); }
 document.getElementById('iphone-sifre-btn').addEventListener('click', () => {
   document.getElementById('belirle-eposta').value = auth.currentUser.email || '';
+  document.getElementById('belirle-uyari').style.display = sifresiVar(auth.currentUser) ? '' : 'none';
   belirleDurum('');
   belirleForm.style.display = 'block';
 });
@@ -391,12 +393,13 @@ belirleForm.addEventListener('submit', e => {
   const sifre = document.getElementById('belirle-sifre').value;
   if (sifre !== document.getElementById('belirle-sifre2').value){ belirleDurum('İki şifre aynı değil.', true); return; }
   belirleDurum('Google hesabınızı doğrulayın…');
-  // Firebase şifre eklemek için yeni giriş ister; pencere doğrudan tıklamada açılmalı
+  // Firebase şifre eklemek ya da değiştirmek için yeni giriş ister; pencere doğrudan tıklamada açılmalı
   user.reauthenticateWithPopup(provider)
-    .then(() => user.linkWithCredential(firebase.auth.EmailAuthProvider.credential(user.email, sifre)))
+    .then(() => sifresiVar(user)
+      ? user.updatePassword(sifre)
+      : user.linkWithCredential(firebase.auth.EmailAuthProvider.credential(user.email, sifre)))
     .then(() => {
       belirleKapat();
-      document.getElementById('iphone-sifre-btn').style.display = 'none';
       alert('iPhone şifresi kaydedildi. Artık simgeden bu şifreyle girebilirsiniz.');
     })
     .catch(err => belirleDurum(err && err.code === 'auth/popup-closed-by-user' ? 'Google doğrulaması tamamlanmadı, tekrar deneyin.' : 'Şifre kaydedilemedi: ' + hataMesaji(err), true));
@@ -446,7 +449,7 @@ auth.onAuthStateChanged(user => {
   if (user) {
     overlay.style.display = 'none';
     userbar.style.display = 'flex';
-    document.getElementById('iphone-sifre-btn').style.display = iosUygulama || sifresiVar(user) ? 'none' : '';
+    document.getElementById('iphone-sifre-btn').style.display = iosUygulama ? 'none' : '';
     document.getElementById('user-email').textContent = user.email || user.displayName || 'Giriş yapıldı';
     initData();
   } else {
