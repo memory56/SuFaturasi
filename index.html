@@ -7,22 +7,13 @@
 
 <!-- PWA / Ana ekrana ekleme -->
 <link rel="manifest" href="manifest.json">
-<script>
-  // iOS'ta manifest'i kaldır: içindeki "standalone" simgeyi Safari'den ayrı açıyor ve o modda
-  // Google girişi sonuç döndürmüyor. Manifest yokken simge normal Safari sekmesinde açılır.
-  // navigator.standalone yalnızca Apple'da tanımlıdır; Android tam ekran kalır.
-  if ('standalone' in navigator) document.querySelector('link[rel="manifest"]').remove();
-</script>
 <meta name="theme-color" content="#0f172a">
 <link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png">
 
 <!-- iOS ana ekran desteği -->
-<!-- NOT: apple-mobile-web-app-capable bilinçli olarak eklenmedi. Bu meta etiketi
-     iOS'ta simgeyi "standalone" (Safari arayüzü olmadan) açar, ancak o modda
-     Google girişi iOS'un ayrı depolama alanı yüzünden güvenilir çalışmıyor.
-     Bu etiket ve manifest olmadan simge normal bir Safari sekmesi olarak açılıyor
-     ve giriş zaten sorunsuz çalıştığımız Safari oturumunu kullanıyor. iOS 26 ve
-     sonrasında ayrıca eklerken "Web Uygulaması Olarak Aç" kapatılmalı. -->
+<!-- NOT: iOS'ta simge, manifest'teki "standalone" yüzünden Safari'den ayrı bir uygulama olarak
+     açılır. O modda Google girişinin sonucu geri dönmediği için e-posta/şifre formu gösterilir.
+     Şifre, Safari'de Google ile girilmişken "iPhone şifresi" ile aynı hesaba bağlanır. -->
 <meta name="apple-mobile-web-app-title" content="Su Faturası">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 
@@ -62,7 +53,7 @@
 
   .grid{ display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:12px; }
   label{ font-size:.78rem; color:var(--muted); display:block; margin-bottom:4px; }
-  input[type=text], input[type=number], input[type=month]{
+  input[type=text], input[type=number], input[type=month], input[type=email], input[type=password]{
     width:100%; padding:10px 11px; border-radius:10px; border:1px solid var(--border);
     background:var(--input-bg); color:var(--text); font-size:.95rem; outline:none;
   }
@@ -121,6 +112,11 @@
   .empty-hint{ color:var(--muted); font-size:.85rem; padding:14px; text-align:center; }
   .userbar{ display:flex; justify-content:center; align-items:center; gap:10px; margin-top:6px; font-size:.78rem; color:var(--muted); }
   .userbar button{ font-size:.75rem; }
+  #sifre-giris{ flex-direction:column; gap:10px; width:100%; max-width:300px; }
+  #sifre-giris input, #sifre-belirle input{ font-size:16px; } /* 16px altı iOS'ta sayfayı yakınlaştırır */
+  #sifre-belirle{ max-width:420px; margin:14px auto 0; text-align:left; }
+  #sifre-belirle input{ margin-bottom:10px; }
+  #sifre-belirle p{ margin:0 0 12px; }
   #pano-btn.vurgu{ background:var(--accent); color:#04121f; border-color:var(--accent); animation:nabiz 1.2s ease-in-out 3; }
   @keyframes nabiz{ 50%{ transform:scale(1.06); } }
   .import-note{ background:var(--panel2); border:1px solid var(--accent); border-radius:10px; padding:10px 12px; font-size:.82rem; margin-top:10px; line-height:1.45; }
@@ -139,7 +135,12 @@
   <h2>💧 Su Faturası Takip</h2>
   <p id="auth-aciklama">Verileriniz Google hesabınızla ilişkilendirilip bulutta saklanır. Devam etmek için giriş yapın.</p>
   <button class="btn" id="google-signin-btn">Google ile Giriş Yap</button>
-  <a class="btn" id="safari-ac" href="x-safari-https://memory56.github.io/SuFaturasi/" style="display:none;text-decoration:none">Safari'de Aç</a>
+  <form id="sifre-giris" style="display:none">
+    <input type="email" id="giris-eposta" placeholder="Google e-posta adresiniz" autocomplete="username" required>
+    <input type="password" id="giris-sifre" placeholder="iPhone şifresi" autocomplete="current-password" required>
+    <button class="btn" type="submit">Giriş Yap</button>
+  </form>
+  <a class="btn ghost" id="safari-ac" href="x-safari-https://memory56.github.io/SuFaturasi/" style="display:none;text-decoration:none">Safari'de Aç</a>
   <p id="auth-status-line" style="min-height:16px;font-size:.78rem;color:var(--muted)"></p>
 </div>
 
@@ -147,8 +148,17 @@
   <h1>💧 Su Faturası Takip</h1>
   <p>Endeks okumasından faturayı hesapla, geçmişi otomatik biriktir</p>
   <div class="userbar" id="userbar" style="display:none">
-    <span id="user-email"></span> · <button class="icon-btn" id="signout-btn">Çıkış yap</button>
+    <span id="user-email"></span> <button class="icon-btn" id="iphone-sifre-btn" style="display:none">🔑 iPhone şifresi</button> · <button class="icon-btn" id="signout-btn">Çıkış yap</button>
   </div>
+  <form id="sifre-belirle" class="card" style="display:none">
+    <h2>🔑 iPhone şifresi belirle</h2>
+    <p>iPhone'daki simgeden bu şifreyle girersiniz. Google şifrenizi yazmayın, yeni bir şifre seçin (en az 10 karakter).</p>
+    <input type="email" id="belirle-eposta" autocomplete="username" readonly>
+    <input type="password" id="belirle-sifre" placeholder="Yeni şifre" autocomplete="new-password" minlength="10" required>
+    <input type="password" id="belirle-sifre2" placeholder="Yeni şifre (tekrar)" autocomplete="new-password" minlength="10" required>
+    <div class="btn-row"><button class="btn" type="submit">Şifreyi Kaydet</button><button class="btn ghost" type="button" id="belirle-vazgec">Vazgeç</button></div>
+    <p id="belirle-durum" role="status"></p>
+  </form>
 </header>
 
 <div class="wrap">
@@ -335,15 +345,62 @@ function hataMesaji(err){
   return ((err && err.message) || 'bilinmeyen hata') + (err && err.code ? ' (' + err.code + ')' : '');
 }
 
-// iPhone/iPad'de simge Safari'den ayrı açıldıysa (navigator.standalone) Google girişinin sonucu
-// uygulamaya dönmüyor. Takılan düğme yerine Safari'ye geçiren bağlantı gösterilir; oturum orada
-// zaten açık kalıyor. x-safari-https, iOS 17 ve sonrasında çalışır.
-if (window.navigator.standalone === true){
+// iPhone/iPad'de simgeden açılan uygulamada (navigator.standalone) Google penceresinin sonucu
+// geri dönmüyor. Orada Google'a bağlı aynı hesaba e-posta ve şifreyle girilir.
+const iosUygulama = window.navigator.standalone === true;
+if (iosUygulama){
   document.getElementById('google-signin-btn').style.display = 'none';
+  document.getElementById('sifre-giris').style.display = 'flex';
   document.getElementById('safari-ac').style.display = '';
   document.getElementById('auth-aciklama').textContent =
-    'iPhone\'da giriş yalnızca Safari\'de çalışıyor. Aşağıdaki düğmeye dokunun. Safari açılmazsa Safari\'de memory56.github.io/SuFaturasi adresine gidin.';
+    'iPhone şifrenizle girin. Henüz belirlemediyseniz uygulamayı Safari\'de açıp üstteki "🔑 iPhone şifresi"ne dokunun.';
 }
+
+document.getElementById('sifre-giris').addEventListener('submit', e => {
+  e.preventDefault();
+  const sifreEl = document.getElementById('giris-sifre');
+  setAuthStatus('Giriş yapılıyor…');
+  auth.signInWithEmailAndPassword(document.getElementById('giris-eposta').value.trim(), sifreEl.value).then(sonuc => {
+    sifreEl.value = '';
+    setAuthStatus(googleHesabi(sonuc.user) ? '' : 'Bu e-posta Google hesabına bağlı değil. Önce Safari\'de Google ile girip iPhone şifresi belirleyin.', true);
+  }).catch(err => {
+    const yanlis = ['auth/invalid-credential','auth/invalid-login-credentials','auth/wrong-password','auth/user-not-found'].includes(err && err.code);
+    setAuthStatus(yanlis ? 'E-posta veya şifre yanlış.' : 'Giriş başarısız: ' + hataMesaji(err), true);
+  });
+});
+
+function googleHesabi(user){ return (user.providerData || []).some(p => p.providerId === 'google.com'); }
+function sifresiVar(user){ return (user.providerData || []).some(p => p.providerId === 'password'); }
+
+const belirleForm = document.getElementById('sifre-belirle');
+function belirleDurum(msg, isErr){
+  const el = document.getElementById('belirle-durum');
+  el.textContent = msg;
+  el.style.color = isErr ? 'var(--danger)' : 'var(--accent2)';
+}
+function belirleKapat(){ belirleForm.reset(); belirleForm.style.display = 'none'; belirleDurum(''); }
+document.getElementById('iphone-sifre-btn').addEventListener('click', () => {
+  document.getElementById('belirle-eposta').value = auth.currentUser.email || '';
+  belirleDurum('');
+  belirleForm.style.display = 'block';
+});
+document.getElementById('belirle-vazgec').addEventListener('click', belirleKapat);
+belirleForm.addEventListener('submit', e => {
+  e.preventDefault();
+  const user = auth.currentUser;
+  const sifre = document.getElementById('belirle-sifre').value;
+  if (sifre !== document.getElementById('belirle-sifre2').value){ belirleDurum('İki şifre aynı değil.', true); return; }
+  belirleDurum('Google hesabınızı doğrulayın…');
+  // Firebase şifre eklemek için yeni giriş ister; pencere doğrudan tıklamada açılmalı
+  user.reauthenticateWithPopup(provider)
+    .then(() => user.linkWithCredential(firebase.auth.EmailAuthProvider.credential(user.email, sifre)))
+    .then(() => {
+      belirleKapat();
+      document.getElementById('iphone-sifre-btn').style.display = 'none';
+      alert('iPhone şifresi kaydedildi. Artık simgeden bu şifreyle girebilirsiniz.');
+    })
+    .catch(err => belirleDurum(err && err.code === 'auth/popup-closed-by-user' ? 'Google doğrulaması tamamlanmadı, tekrar deneyin.' : 'Şifre kaydedilemedi: ' + hataMesaji(err), true));
+});
 
 document.getElementById('google-signin-btn').addEventListener('click', () => {
   setAuthStatus('Google giriş penceresi açılıyor…');
@@ -385,15 +442,17 @@ auth.onAuthStateChanged(user => {
   console.log('[auth] onAuthStateChanged tetiklendi, user:', user && user.email);
   const overlay = document.getElementById('auth-overlay');
   const userbar = document.getElementById('userbar');
-  if (user && !(user.providerData || []).some(p => p.providerId === 'google.com')) { auth.signOut(); return; } // yalnızca Google hesabı
+  if (user && !googleHesabi(user)) { auth.signOut(); return; } // yalnızca Google hesabı
   if (user) {
     overlay.style.display = 'none';
     userbar.style.display = 'flex';
+    document.getElementById('iphone-sifre-btn').style.display = iosUygulama || sifresiVar(user) ? 'none' : '';
     document.getElementById('user-email').textContent = user.email || user.displayName || 'Giriş yapıldı';
     initData();
   } else {
     overlay.style.display = 'flex';
     userbar.style.display = 'none';
+    belirleKapat();
   }
 });
 
@@ -432,7 +491,7 @@ function initData(){
     renderHistory();
     faturaIceAktar();
     prefillNextDonem();
-  });
+  }, err => setStatus('Kayıtlar okunamadı: ' + err.message, true));
 }
 
 function fillParamForm(){
